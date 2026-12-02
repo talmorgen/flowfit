@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, ArrowDown, ArrowRight, ArrowUp, Bot, CalendarDays, Check, ChevronDown, ChevronLeft, Dumbbell, ExternalLink, Footprints, HeartPulse, Mic, Minus, Music2, Pencil, Plus, RefreshCw, Save, Send, Sparkles, Target, Timer, Trash2, TrendingUp, Volume2, VolumeX, Waves } from 'lucide-react';
+import { Activity, ArrowDown, ArrowRight, ArrowUp, Bot, CalendarDays, Check, ChevronDown, ChevronLeft, Download, Dumbbell, ExternalLink, FileJson, Footprints, HeartPulse, Mic, Minus, Music2, Pencil, Plus, RefreshCw, Save, Send, Sparkles, Table, Target, Timer, Trash2, TrendingUp, Volume2, VolumeX, Waves } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -263,6 +263,137 @@ function garminActivityName(activity: string[], match?: string) {
   return activity[3] || activity[2] || 'פעילות';
 }
 
+function ExportSection() {
+  const [exportState, setExportState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [exportMessage, setExportMessage] = useState('');
+
+  async function exportAsJSON() {
+    setExportState('loading');
+    setExportMessage('');
+    try {
+      const response = await fetch('/api/export');
+      const data = await response.json() as { ok: boolean; exportedAt: string; data: { appState: unknown; trainingSets: unknown[]; garminActivities: unknown[]; garminHealth: unknown[] } };
+      
+      if (!response.ok || !data.ok) throw new Error('export_failed');
+
+      const filename = `flowfit-backup-${data.exportedAt.slice(0, 10)}.json`;
+      const blob = new Blob([JSON.stringify(data.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+
+      setExportState('success');
+      setExportMessage('הקובץ הורד בהצלחה');
+      setTimeout(() => setExportState('idle'), 3000);
+    } catch {
+      setExportState('error');
+      setExportMessage('הייתה שגיאה בייצוא הנתונים');
+      setTimeout(() => setExportState('idle'), 3000);
+    }
+  }
+
+  async function exportAsCSV() {
+    setExportState('loading');
+    setExportMessage('');
+    try {
+      const response = await fetch('/api/export');
+      const data = await response.json() as { ok: boolean; exportedAt: string; data: { trainingSets: Array<{ set_id: string; workout_id: string; workout_started_at: string | null; plan_id: number | null; plan_name: string; exercise_id: number | null; exercise_name: string; set_number: number; reps: number; weight_kg: string; rpe: number | null; notes: string | null; performed_at: string; set_duration_sec: number | null }> } };
+      
+      if (!response.ok || !data.ok) throw new Error('export_failed');
+
+      const sets = data.data.trainingSets;
+      if (!sets.length) {
+        setExportState('error');
+        setExportMessage('אין עדיין נתוני אימון לייצוא');
+        setTimeout(() => setExportState('idle'), 3000);
+        return;
+      }
+
+      const headers = ['תאריך', 'שעה', 'תוכנית', 'תרגיל', 'סט', 'חזרות', 'משקל (ק״ג)', 'RPE', 'הערות', 'משך (שניות)'];
+      const rows = sets.map((set: { set_id: string; workout_id: string; workout_started_at: string | null; plan_id: number | null; plan_name: string; exercise_id: number | null; exercise_name: string; set_number: number; reps: number; weight_kg: string; rpe: number | null; notes: string | null; performed_at: string; set_duration_sec: number | null }) => {
+        const date = new Date(set.performed_at);
+        const dateStr = new Intl.DateTimeFormat('he-IL', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+        const timeStr = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+        return [
+          dateStr,
+          timeStr,
+          set.plan_name || '',
+          set.exercise_name || '',
+          String(set.set_number || ''),
+          String(set.reps || ''),
+          set.weight_kg || '0',
+          set.rpe ? String(set.rpe) : '',
+          set.notes || '',
+          set.set_duration_sec ? String(set.set_duration_sec) : '',
+        ];
+      });
+
+      const csvContent = [headers, ...rows].map((row: string[]) => row.map((cell: string) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const utf8BOM = '\uFEFF';
+      const blob = new Blob([utf8BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const filename = `flowfit-history-${data.exportedAt.slice(0, 10)}.csv`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+
+      setExportState('success');
+      setExportMessage('הקובץ הורד בהצלחה');
+      setTimeout(() => setExportState('idle'), 3000);
+    } catch {
+      setExportState('error');
+      setExportMessage('הייתה שגיאה בייצוא הנתונים');
+      setTimeout(() => setExportState('idle'), 3000);
+    }
+  }
+
+  return <Card className="border-cyan-400/25 bg-card p-5">
+    <div className="flex items-center justify-between">
+      <div>
+        <h3 className="font-bold">ייצוא נתונים</h3>
+        <p className="mt-1 text-xs text-muted-foreground">גיבוי מלא של כל התוכניות וההיסטוריה שלך</p>
+      </div>
+      <Download size={20} className="text-cyan-300" />
+    </div>
+    <div className="mt-5 grid gap-3 sm:grid-cols-2">
+      <button 
+        onClick={exportAsJSON}
+        disabled={exportState === 'loading'}
+        className="flex items-center justify-center gap-2 rounded-2xl border border-primary/35 bg-primary/5 px-4 py-4 text-sm font-bold transition hover:bg-primary/10 disabled:cursor-wait disabled:opacity-60"
+      >
+        <FileJson size={20} className="text-primary" />
+        <div className="text-right">
+          <p className="text-sm font-bold">JSON</p>
+          <p className="text-[10px] text-muted-foreground">גיבוי מלא</p>
+        </div>
+      </button>
+      <button 
+        onClick={exportAsCSV}
+        disabled={exportState === 'loading'}
+        className="flex items-center justify-center gap-2 rounded-2xl border border-cyan-400/35 bg-cyan-400/5 px-4 py-4 text-sm font-bold transition hover:bg-cyan-400/10 disabled:cursor-wait disabled:opacity-60"
+      >
+        <Table size={20} className="text-cyan-300" />
+        <div className="text-right">
+          <p className="text-sm font-bold">CSV</p>
+          <p className="text-[10px] text-muted-foreground">היסטוריית אימונים</p>
+        </div>
+      </button>
+    </div>
+    {exportMessage && <div className={`mt-3 rounded-xl px-3 py-2 text-xs ${exportState === 'success' ? 'bg-emerald-400/10 text-emerald-400' : 'bg-red-400/10 text-red-400'}`}>
+      {exportMessage}
+    </div>}
+    <p className="mt-4 text-[11px] leading-5 text-muted-foreground">
+      <strong>JSON</strong> כולל תוכניות, היסטוריית אימונים, בנק תרגילים ונתוני Garmin. ניתן לייבא חזרה בעתיד.<br />
+      <strong>CSV</strong> מיועד לאקסל וגוגל שיטס עם תמיכה מלאה בעברית.
+    </p>
+  </Card>;
+}
+
 function Dashboard({ plans, activeWorkout, lastWorkoutSummary, onResume, onPlans, onStart }: { plans: Plan[]; activeWorkout: { plan: Plan; exercise: Exercise; completedSets: number } | null; lastWorkoutSummary: WorkoutSummary | null; onResume: () => void; onPlans: () => void; onStart: (planId: number) => void }) {
   const [sheetState, setSheetState] = useState<'loading' | 'connected' | 'error'>('loading');
   const [recordCount, setRecordCount] = useState(0);
@@ -479,6 +610,7 @@ function Dashboard({ plans, activeWorkout, lastWorkoutSummary, onResume, onPlans
       <Card className="border-primary/25 bg-[linear-gradient(145deg,#123944,#0a252d)] p-5 text-white"><div className="flex items-start justify-between"><div><p className="text-xs text-cyan-100/60">למה זו ההמלצה?</p><h3 className="mt-1 text-xl font-bold">{recommendation.title}</h3></div><Target size={24} className="text-primary" /></div><p className="mt-4 text-sm leading-6 text-cyan-50/75">{recommendation.reason}. {recentSurf ? 'זוהתה גלישה לאחרונה ולכן אימון המשיכות הוקל.' : 'לא זוהתה גלישה קרובה שמחייבת הפחתת עומס.'}</p><div className="mt-4 flex gap-2 text-xs"><span className="rounded-lg bg-white/10 px-2 py-1">מוכנות {readiness || '—'}</span><span className="rounded-lg bg-white/10 px-2 py-1">שינה {sleepScore || '—'}</span></div></Card>
     </div>
     <Card className="border-border/70 bg-card p-5"><div className="flex items-center justify-between gap-3"><div><p className="text-xs text-muted-foreground">Garmin Connect</p><h3 className="mt-1 font-bold">7 הימים האחרונים</h3></div><button onClick={syncGarminNow} disabled={garminSyncState === 'syncing'} className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition disabled:cursor-wait ${garminSyncState === 'error' ? 'bg-red-400/10 text-red-400' : garminSyncState === 'success' ? 'bg-emerald-400/10 text-emerald-400' : 'bg-primary/10 text-primary hover:bg-primary/15'}`}><RefreshCw size={15} className={garminSyncState === 'syncing' ? 'animate-spin' : ''} />{garminSyncState === 'syncing' ? 'מסנכרן…' : garminSyncState === 'success' ? 'סונכרן עכשיו' : garminSyncState === 'error' ? 'נסה שוב' : 'סנכרון עכשיו'}</button></div><div className="mt-5 grid gap-3 sm:grid-cols-7">{lastSevenDays.map((date) => { const activities = sortedActivities.filter((activity) => localDateKey(parseGarminDate(activity[1])) === localDateKey(date)); const isToday = localDateKey(date) === localDateKey(today); return <div key={localDateKey(date)} className={`min-h-36 rounded-2xl border p-3 ${isToday ? 'border-primary/55 bg-primary/5' : 'border-border/70 bg-muted/25'}`}><div className="flex items-center justify-between"><div><p className="text-xs font-bold">{new Intl.DateTimeFormat('he-IL', { weekday: 'short' }).format(date)}</p><p className="mt-0.5 text-[11px] text-muted-foreground">{date.getDate()}/{date.getMonth() + 1}</p></div>{isToday && <span className="h-2 w-2 rounded-full bg-primary" />}</div><div className="mt-3 space-y-2">{activities.length === 0 ? <p className="text-[11px] text-muted-foreground">מנוחה</p> : activities.map((activity) => <div key={activity[0]} className="rounded-xl bg-card p-2"><p className="text-xs font-semibold">{garminActivityName(activity, activityMatches[activity[0]])}</p><p className="mt-1 text-[10px] text-muted-foreground">{Math.round(Number(activity[4]) || 0)} דק׳{Number(activity[5]) > 0 ? ` · ${Number(activity[5]).toFixed(1)} ק״מ` : ''}</p>{activity[2] === 'strength_training' && <select aria-label="שיוך אימון Garmin לתוכנית" value={activityMatches[activity[0]] || ''} onChange={(event) => saveActivityMatch(activity[0], event.target.value)} className="mt-2 w-full rounded-lg border border-border bg-muted px-1.5 py-1 text-[10px] text-foreground"><option value="">שיוך לתוכנית…</option>{strengthPlans.map((plan) => <option key={plan.id} value={plan.name}>{plan.name}</option>)}</select>}</div>)}</div></div>; })}</div><p className="mt-4 text-[11px] leading-5 text-muted-foreground">אימון כוח מ־Garmin מוצג בשם התוכנית ששייכת לו. השיוך נשמר במכשיר הזה ומשפיע על המלצת האימון הבא.</p></Card>
+    <ExportSection />
   </div>;
 }
 
